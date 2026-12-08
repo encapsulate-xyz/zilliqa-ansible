@@ -1,0 +1,50 @@
+name: Publish binary
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - group_vars/all.yml
+      - group_vars/mainnet.yml
+      - .github/workflows/publish-binary.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Changing a rule rebuilds the published versions from the same images and replaces them at the
+# same URL (the old ones are kept under <version>/replaced/). Runs only from main, via the
+# publish-binary environment that holds the SPACES_* secrets.
+jobs:
+  validator:
+    uses: encapsulate-xyz/.github/.github/workflows/publish-binary.yml@main
+    with:
+      project: zilliqa
+      component: validator # the inventory type
+      version_key: .zilliqa.validator.version
+      image_key: .zilliqa.validator.source_url
+      env_files: group_vars/mainnet.yml
+      files: |
+        /zilliqa -> bin/zilliqa
+        /blocked_recipients -> share/blocked_recipients
+        /escrow_raw_lists -> share/escrow_raw_lists
+    secrets: inherit
+
+  scilla:
+    uses: encapsulate-xyz/.github/.github/workflows/publish-binary.yml@main
+    with:
+      project: zilliqa
+      component: scilla # the group_vars key
+      version_key: .zilliqa.scilla.version
+      image_key: .zilliqa.scilla.source_url
+      env_files: group_vars/mainnet.yml
+      # libssl.so.1.1 and libcurl.so, which the playbook used to copy too, aren't in the image;
+      # libffi and libz come from the system
+      files: |
+        /scilla/0/_build/default/src/runners/scilla_server_http.exe -> bin/scilla-server-http
+        /scilla/0/_build/default/vcpkg_installed/x64-linux-dynamic/lib/libcrypto.so.1.1 -> lib/libcrypto.so.1.1
+        /scilla/0/_build/default/vcpkg_installed/x64-linux-dynamic/lib/libCryptoUtils.so -> lib/libCryptoUtils.so
+        /scilla/0/_build/default/vcpkg_installed/x64-linux-dynamic/lib/libSchnorr.so -> lib/libSchnorr.so
+        /usr/lib/x86_64-linux-gnu/libev.so.4 -> lib/libev.so.4
+        /scilla/0/_build/default/src/stdlib -> share/stdlib
+    secrets: inherit
