@@ -1,7 +1,4 @@
 ---
-- name: Install Docker
-  ansible.builtin.import_tasks: install_docker.yml
-
 - name: Include user creation task for scilla
   ansible.builtin.include_tasks: tasks/create_user_and_directories.yml
   vars:
