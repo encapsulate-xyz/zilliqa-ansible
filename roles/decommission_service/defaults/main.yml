@@ -1,0 +1,13 @@
+---
+# the components each type runs, in the order they are removed (the reverse of setup)
+decommission_service_type_components:
+  validator: [sync_monitor, metrics, stats_agent, node, scilla]
+
+# -e component=<name> removes only that component
+decommission_service_components: "{{ [component] if component is defined else decommission_service_type_components[type] }}"
+
+# the project group is shared by every service of the host, so it goes only with the last of them
+decommission_service_delete_project_group: "{{ component is not defined and decommission_service_other_names | length == 0 }}"
+
+# only the node role opens UFW ports (roles/node/vars/ufw_rules.yml)
+decommission_service_delete_node_ufw_rules: "{{ 'node' in decommission_service_components }}"

@@ -1,0 +1,27 @@
+---
+# Removes what setup_node.yml, setup_scilla.yml, setup_stats_agent.yml, setup_metrics.yml and
+# setup_sync_monitor.yml install on a host: every component of the host's type by default, or only the
+# one given with -e component=<sync_monitor|metrics|stats_agent|node|scilla>.
+- name: Decommission zilliqa services
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    allowed_node_types: [validator]
+  vars_files:
+    - group_vars/all.yml
+    - group_vars/{{ env }}.yml
+
+  serial: 1
+
+  tasks:
+    - name: Run decommission_service role
+      when: type in allowed_node_types
+      block:
+        - name: Set project
+          ansible.builtin.set_fact:
+            project: "{{ group_names[0] }}"
+
+        - name: Include decommission_service role
+          ansible.builtin.include_role:
+            name: decommission_service

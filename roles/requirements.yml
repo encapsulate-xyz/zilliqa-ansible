@@ -1,5 +1,7 @@
 ---
+# Installed from GitHub so that a Galaxy outage doesn't block CI
 roles:
   - name: morgangraphics.ansible-role-nvm
-    src: morgangraphics.ansible-role-nvm
+    src: https://github.com/morgangraphics/ansible-role-nvm.git
+    scm: git
     version: v2.0.0

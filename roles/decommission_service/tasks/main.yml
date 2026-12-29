@@ -1,0 +1,120 @@
+---
+# Removes what the setup playbooks install for each component in decommission_service_components:
+#   sync_monitor, metrics: systemd timer and service, user, group and /opt directory
+#   stats_agent, scilla: systemd service, user, group and /opt directory
+#   node: systemd service, user, group, /opt directory and the node's UFW rules
+# What another service of the project on the same host still uses (the project group) is kept when removing
+# a single component with -e component=<name>.
+- name: Make sure the components belong to the host's type
+  ansible.builtin.assert:
+    that: decommission_service_components is subset(decommission_service_type_components[type])
+    fail_msg: >-
+      A {{ type }} host runs {{ decommission_service_type_components[type] | join(', ') }};
+      run with -e component=<{{ decommission_service_type_components[type] | join('|') }}> or without it for all
+    quiet: true
+
+- name: Set the services to remove
+  ansible.builtin.set_fact:
+    decommission_service_names: >-
+      {{ decommission_service_components | select('in', decommission_service_identifiers)
+         | map('extract', decommission_service_identifiers) | list }}
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Find the project's other services on the host
+  ansible.builtin.set_fact:
+    decommission_service_other_names: >-
+      {{ ansible_facts.services | dict2items | selectattr('value.status', 'defined')
+         | rejectattr('value.status', 'eq', 'not-found') | map(attribute='key')
+         | select('match', '^' + project + '(-[a-z0-9-]+)?[.]service$')
+         | map('regex_replace', '[.]service$', '') | difference(decommission_service_names) | sort }}
+
+- name: Display what will be removed
+  ansible.builtin.debug:
+    msg:
+      - "Decommissioning Host: {{ inventory_hostname }}"
+      - "Environment: {{ env }}"
+      - "Type: {{ type }}"
+      - "Components: {{ decommission_service_components | join(', ') }}"
+      - "Services, users and /opt directories: {{ decommission_service_names | join(', ') or 'none' }}"
+      - "Other {{ project }} services on this host, kept: {{ decommission_service_other_names | join(', ') or 'none' }}"
+      - "Project group {{ project }}: {{ 'removed' if decommission_service_delete_project_group | bool else 'kept' }}"
+      - "Node UFW rules: {{ 'removed' if decommission_service_delete_node_ufw_rules | bool else 'kept' }}"
+      - "On chain nothing changes: a bonded validator goes offline while still in the active set; unstake first"
+
+- name: Confirm decommission details
+  ansible.builtin.pause:
+    seconds: 20
+
+- name: Stop and disable the timers and services
+  ansible.builtin.systemd:
+    name: "{{ item.0 }}.{{ item.1 }}"
+    state: stopped
+    enabled: false
+  loop: "{{ decommission_service_names | product(['timer', 'service']) | list }}"
+  when: (item.0 + '.' + item.1) in ansible_facts.services
+
+- name: Remove the systemd timer and service files
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item.0 }}.{{ item.1 }}
+    state: absent
+  loop: "{{ decommission_service_names | product(['timer', 'service']) | list }}"
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Clear the failed state of the removed timers and services
+  ansible.builtin.command:
+    cmd: systemctl reset-failed {{ item.0 }}.{{ item.1 }}
+  loop: "{{ decommission_service_names | product(['timer', 'service']) | list }}"
+  register: decommission_service_reset_failed
+  changed_when: decommission_service_reset_failed.rc == 0
+  failed_when: false
+
+# the home directory is /opt/<service>, holding binaries, data, config, logs and any secrets fetched from Vault
+- name: Remove the system users and their home directories
+  ansible.builtin.user:
+    name: "{{ item }}"
+    state: absent
+    remove: true
+  loop: "{{ decommission_service_names }}"
+
+- name: Remove the service directories
+  ansible.builtin.file:
+    path: /opt/{{ item }}
+    state: absent
+  loop: "{{ decommission_service_names }}"
+
+- name: Remove any leftover temporary directories
+  ansible.builtin.file:
+    path: "{{ tmp_dir }}/{{ item }}"
+    state: absent
+  loop: "{{ decommission_service_names }}"
+
+# the validator node's group is the project group, which other zilliqa services still use until they are removed
+- name: Remove the service groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ decommission_service_names | reject('eq', project) }}"
+
+- name: Remove the project group
+  ansible.builtin.group:
+    name: "{{ project }}"
+    state: absent
+  when: decommission_service_delete_project_group | bool
+
+- name: Delete the node's UFW rules
+  when: decommission_service_delete_node_ufw_rules | bool
+  block:
+    - name: Include the node's UFW rules vars file
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/roles/node/vars/ufw_rules.yml"
+
+    - name: Delete the node's UFW rules
+      ansible.builtin.include_tasks: tasks/apply_ufw_rules.yml
+      loop: "{{ node_ufw_rules }}"
+      vars:
+        sunset_delete_rule: true
