@@ -151,3 +151,30 @@ Pausing for 20 seconds
 (ctrl+C then 'C' = continue early, ctrl+C then 'A' = abort)
 [[Press 'C' to continue the play or 'A' to abort]]
 ```
+
+## Decommission
+
+`decommission_service.yml` removes what the setup playbooks installed: the systemd services and timers, the users with
+their `/opt/<service>` home directories (binaries, data, logs, and any secrets from Vault, which remain in Vault), the
+groups, and the node's UFW rules. By default it removes all Zilliqa components on the host in reverse dependency order
+(`sync_monitor`, `metrics`, `stats_agent`, `node`, `scilla`), or only a single component when `-e component=<name>` is
+passed:
+
+| Component | Service / Timer | What is removed |
+|---|---|---|
+| `sync_monitor` | `zilliqa-sync-monitor.service`, `.timer` | Service, timer, user, group, `/opt/zilliqa-sync-monitor` |
+| `metrics` | `zilliqa-metrics.service`, `.timer` | Service, timer, user, group, `/opt/zilliqa-metrics` |
+| `stats_agent` | `zilliqa-statsagent.service` | Service, user, group, `/opt/zilliqa-statsagent` (shared `/opt/nvm` is kept) |
+| `node` | `zilliqa.service` | Service, user, `/opt/zilliqa`, node UFW rules |
+| `scilla` | `zilliqa-scilla.service` | Service, user, group, `/opt/zilliqa-scilla` |
+
+```bash
+# remove all zilliqa services and the project group zilliqa
+ansible-playbook decommission_service.yml -i inventory/mainnet.yml --limit <host>
+# remove only one component; the project group and remaining services stay
+ansible-playbook decommission_service.yml -i inventory/mainnet.yml --limit <host> -e component=stats_agent
+```
+
+It displays what will be removed and pauses 20 seconds before proceeding. Nothing changes on chain: unstake/exit the
+validator before decommissioning so it does not go offline while still in the active set.
+

@@ -1,0 +1,10 @@
+---
+# maintains file name, binary names, and anything which is not a directory or path
+
+# the systemd service/timer, user, group and /opt directory each component's setup playbook creates
+decommission_service_identifiers:
+  node: "{{ project }}{{ '' if type in default_node_types else '-' + type }}"
+  scilla: "{{ project }}-scilla"
+  stats_agent: "{{ project }}-statsagent"
+  metrics: "{{ project }}-metrics"
+  sync_monitor: "{{ project }}-sync-monitor"
